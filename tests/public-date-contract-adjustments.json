@@ -1,0 +1,29 @@
+{
+  "reason": "Selector solicitado para fechas públicas posteriores a los siete accesos rápidos; conserva las clases y Motion existentes y declara sólo los elementos visuales nuevos.",
+  "removed": [],
+  "added": [
+    "[\"animate\",[[\"NumericLiteral\",1],[\"NumericLiteral\",0],[\"NumericLiteral\",1]]]",
+    "[\"className\",[[\"StringLiteral\",\"outside\"],[\"StringLiteral\",\"today\"],[\"StringLiteral\",\"selected\"],[\"StringLiteral\",\" \"]]]",
+    "[\"className\",[[\"StringLiteral\",\"pc-sr\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"pc-sr\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-calendar-grid\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-calendar-heading\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-calendar-weekdays\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-date-picker\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-date-popover\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-date-status error\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-date-status\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"public-date-trigger\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"rounded-xl border border-white/10 bg-zinc-950/50 text-sm text-rose-400\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"rounded-xl border border-white/10 bg-zinc-950/50 text-sm text-zinc-400\"]]]",
+    "[\"exit\",[[\"NumericLiteral\",0],[\"NumericLiteral\",0],[\"NumericLiteral\",4],[\"NumericLiteral\",0.98]]]",
+    "[\"initial\",[[\"BooleanLiteral\",false],[\"NumericLiteral\",0],[\"NumericLiteral\",6],[\"NumericLiteral\",0.98]]]",
+    "[\"key\",[]]",
+    "[\"key\",[]]",
+    "[\"key\",[]]",
+    "[\"key\",[]]",
+    "[\"style\",[[\"StringLiteral\",\"14px 16px\"]]]",
+    "[\"style\",[[\"StringLiteral\",\"14px 16px\"]]]",
+    "[\"transition\",[[\"NumericLiteral\",0],[\"NumericLiteral\",0.16]]]"
+  ]
+}
