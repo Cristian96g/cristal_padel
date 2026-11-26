@@ -9,8 +9,7 @@ import {
   staggerVariants,
 } from "../../lib/animation.js";
 import { AvailabilityGrid } from "../AvailabilityGrid.jsx";
-import { EQUIPMENT, OPENING_HOURS } from "../../config/club.js";
-import { formatPrice } from "../../lib/availability.js";
+import { OPENING_HOURS } from "../../config/club.js";
 function Schedule({ days: days, taken: taken, onPick: onPick }) {
   const clubData = React.useContext(ClubDataContext);
   const openingRows = OPENING_HOURS.map((row, index) => ({
@@ -100,34 +99,6 @@ function Schedule({ days: days, taken: taken, onPick: onPick }) {
                     "* Turnos consecutivos de 1h 30m. Consultá la agenda para cada día."
                   }
                 </p>,
-              )}
-              {React.createElement(
-                SpotlightCard,
-                {
-                  className: "p-6",
-                },
-                <h3 className="text-sm font-semibold text-white">
-                  {"Alquiler de equipo"}
-                </h3>,
-                <motion.ul
-                  variants={staggerVariants(0.08, 0.5)}
-                  className="mt-4 space-y-3 text-sm"
-                >
-                  {EQUIPMENT.map((n) => (
-                    <motion.li
-                      key={n.id}
-                      variants={listItemVariants}
-                      className="flex justify-between"
-                    >
-                      {<span className="text-zinc-400">{n.name}</span>}
-                      {
-                        <span className="font-medium text-white">
-                          {formatPrice(n.price)}
-                        </span>
-                      }
-                    </motion.li>
-                  ))}
-                </motion.ul>,
               )}
             </motion.div>
           }

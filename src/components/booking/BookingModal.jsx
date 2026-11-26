@@ -532,7 +532,7 @@ function BookingModal({
             >
               {submitting
                 ? "Confirmando tu turno…"
-                : `Al tocar «Confirmar turno» la reserva se confirma automáticamente. No se envía WhatsApp ni se realiza ningún cobro: se abona en el club al llegar. ${taken?.playerCancellation?.enabled ? `Podés cancelar online hasta ${taken.playerCancellation.minHours} horas antes.` : "Las cancelaciones se coordinan con el club."} El alquiler de paletas y la compra de pelotas también se resuelven en el club.`}
+                : `Al tocar «Confirmar turno» la reserva se confirma automáticamente. No se envía WhatsApp ni se realiza ningún cobro: se abona en el club al llegar. ${taken?.playerCancellation?.enabled ? `Podés cancelar online hasta ${taken.playerCancellation.minHours} horas antes.` : "Las cancelaciones se coordinan con el club."}`}
             </p>
           }
         </motion.form>

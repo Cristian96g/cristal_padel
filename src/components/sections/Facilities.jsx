@@ -45,7 +45,7 @@ function Facilities() {
         {React.createElement(SectionHeading, {
           eyebrow: "Canchas e instalaciones",
           title: "Dos canchas exclusivas, calidad profesional",
-          desc: "Jug\xE1 sin interrupciones en canchas de cristal con iluminaci\xF3n LED y vestuarios completos.",
+          desc: "Jug\xE1 sin interrupciones en dos canchas cerradas y techadas.",
         })}
         {
           <motion.div

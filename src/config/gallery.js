@@ -34,7 +34,7 @@ const GALLERY_IMAGES = [
   {
     id: 6,
     src: imageUrl("photo-1612872087720-bb876e2e67d1"),
-    title: "Pro-Shop y alquiler",
+    title: "Instalaciones del club",
     span: "",
   },
 ];

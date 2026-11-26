@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import request from "supertest";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
-import { connectDatabase } from "../server/database.js";
+import { connectDatabase, initializeDatabase } from "../server/database.js";
 import { createAdmin } from "../server/auth.js";
 import { createApp } from "../server/app.js";
 import { clubNow, decryptToken } from "../server/domain.js";
@@ -119,6 +119,40 @@ before(
 after(async () => {
   await client?.close();
   await replica?.stop();
+});
+
+test("actualiza únicamente la descripción persistida de ambas canchas", async () => {
+  const originalCourts = await db
+    .collection("courts")
+    .find({ _id: { $in: [1, 2] } })
+    .sort({ _id: 1 })
+    .toArray();
+  try {
+    await db
+      .collection("courts")
+      .updateMany(
+        { _id: { $in: [1, 2] } },
+        { $set: { type: "Descripción anterior" } },
+      );
+    await initializeDatabase(client, db);
+    const updatedCourts = await db
+      .collection("courts")
+      .find({ _id: { $in: [1, 2] } })
+      .sort({ _id: 1 })
+      .toArray();
+    assert.deepEqual(
+      updatedCourts.map(({ type }) => type),
+      ["Cancha cerrada y techada", "Cancha cerrada y techada"],
+    );
+    for (let index = 0; index < updatedCourts.length; index += 1) {
+      const { type: _previousType, ...before } = originalCourts[index];
+      const { type: _updatedType, ...after } = updatedCourts[index];
+      assert.deepEqual(after, before);
+    }
+  } finally {
+    for (const court of originalCourts)
+      await db.collection("courts").replaceOne({ _id: court._id }, court);
+  }
 });
 
 test("reserva pública visible en agenda, persistencia y consulta privada mínima", async () => {

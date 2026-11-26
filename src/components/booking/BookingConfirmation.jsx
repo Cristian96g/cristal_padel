@@ -117,7 +117,7 @@ function BookingConfirmation({ r: reservation }) {
       {
         <p className="text-xs text-zinc-500">
           {
-            "Confirmación automática: no se envió WhatsApp ni se realizó ningún cobro. Se abona en el club al llegar; el alquiler de paletas y la compra de pelotas también se resuelven allí."
+            "Confirmación automática: no se envió WhatsApp ni se realizó ningún cobro. Se abona en el club al llegar."
           }
         </p>
       }

@@ -163,7 +163,7 @@ function Hero({ next: next, onQuick: onQuick, onAll: onAll }) {
                   className="mt-6 max-w-lg text-lg leading-relaxed text-zinc-400"
                 >
                   {
-                    "Dos canchas de cristal con iluminación LED y techo en una de ellas. Reservá tu turno de 90 minutos en segundos."
+                    "Dos canchas cerradas y techadas. Reservá tu turno de 90 minutos en segundos."
                   }
                 </motion.p>
               }

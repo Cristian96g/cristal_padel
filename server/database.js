@@ -4,6 +4,8 @@ import { configureMongoDns } from "./dns.js";
 import { withStartupStage } from "./startup-diagnostics.js";
 import clubDetails from "../src/config/club-details.json" with { type: "json" };
 
+const COURT_DESCRIPTION = "Cancha cerrada y techada";
+
 export async function initializeDatabase(client, db) {
   const hello = await db.admin().command({ hello: 1 });
   if (!hello.setName && hello.msg !== "isdbgrid")
@@ -40,10 +42,10 @@ export async function initializeDatabase(client, db) {
     {
       _id: 1,
       name: "Cancha 1",
-      type: "Cristal panorámica · Exterior",
+      type: COURT_DESCRIPTION,
       price: 32000,
     },
-    { _id: 2, name: "Cancha 2", type: "Cristal · Techada & LED", price: 36000 },
+    { _id: 2, name: "Cancha 2", type: COURT_DESCRIPTION, price: 36000 },
   ]) {
     await db.collection("courts").updateOne(
       { _id: court._id },
@@ -58,6 +60,10 @@ export async function initializeDatabase(client, db) {
       { upsert: true },
     );
   }
+  await db.collection("courts").updateMany(
+    { _id: { $in: [1, 2] }, type: { $ne: COURT_DESCRIPTION } },
+    { $set: { type: COURT_DESCRIPTION } },
+  );
   await db
     .collection("reservations")
     .createIndex({ idempotencyKey: 1 }, { unique: true });

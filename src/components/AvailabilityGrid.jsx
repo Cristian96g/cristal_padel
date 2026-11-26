@@ -110,7 +110,9 @@ function AvailabilityGrid({
                             }
                             {
                               <p className="text-xs font-medium text-emerald-400">
-                                {c ? `${c} turnos libres` : "Completa"}
+                                {c
+                                  ? `${c} ${c === 1 ? "turno libre" : "turnos libres"}`
+                                  : "Completa"}
                               </p>
                             }
                           </div>
