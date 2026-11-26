@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { environment } from "../server/env.js";
 import { getCachedRuntime } from "../server/runtime.js";
+import {
+  createStartupDiagnostic,
+  withStartupStage,
+} from "../server/startup-diagnostics.js";
 import viteConfig from "../vite.config.js";
 
 test("Vercel activa HTTPS/proxy y admite los orígenes del sistema", () => {
@@ -70,9 +74,94 @@ test("un fallo de arranque no queda cacheado", async () => {
     buildApp: () => ({ app: () => {}, store: {} }),
   };
 
-  await assert.rejects(getCachedRuntime(cache, {}, dependencies));
+  await assert.rejects(
+    getCachedRuntime(cache, {}, dependencies),
+    (error) => error.stage === "mongo_connect",
+  );
+  assert.equal(cache.promise, undefined);
   await getCachedRuntime(cache, {}, dependencies);
   assert.equal(attempts, 2);
+});
+
+test("el diagnóstico de MongoDB clasifica causas sin filtrar datos sensibles", () => {
+  const cases = [
+    {
+      category: "dns",
+      error: Object.assign(new Error("querySrv secret-cluster.example"), {
+        code: "ECONNREFUSED",
+        syscall: "querySrv",
+      }),
+      codes: ["ECONNREFUSED"],
+    },
+    {
+      category: "connection",
+      error: Object.assign(new Error("private host"), { code: "ETIMEDOUT" }),
+      codes: ["ETIMEDOUT"],
+    },
+    {
+      category: "tls",
+      error: Object.assign(new Error("private certificate path"), {
+        code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+      }),
+      codes: ["UNABLE_TO_VERIFY_LEAF_SIGNATURE"],
+    },
+    {
+      category: "authentication",
+      error: Object.assign(new Error("bad auth for private-user"), {
+        code: 18,
+        codeName: "AuthenticationFailed",
+      }),
+      codes: ["18", "AuthenticationFailed"],
+    },
+    {
+      category: "permissions",
+      error: Object.assign(new Error("not authorized on private-database"), {
+        code: 13,
+        codeName: "Unauthorized",
+      }),
+      codes: ["13", "Unauthorized"],
+    },
+  ];
+
+  for (const example of cases) {
+    const diagnostic = createStartupDiagnostic(
+      withStartupStage("mongo_connect", example.error),
+    );
+    assert.deepEqual(diagnostic, {
+      event: "api_startup_failure",
+      stage: "mongo_connect",
+      category: example.category,
+      causeCodes: example.codes,
+      retryable: true,
+    });
+    assert.doesNotMatch(
+      JSON.stringify(diagnostic),
+      /secret-cluster|private-user|private-database|mongodb:\/\//,
+    );
+  }
+});
+
+test("el diagnóstico inspecciona causas anidadas del selector de servidores", () => {
+  const dnsCause = Object.assign(
+    new Error("mongodb+srv://user:password@host"),
+    {
+      code: "ECONNREFUSED",
+      syscall: "querySrv",
+    },
+  );
+  const selectionError = Object.assign(new Error("server selection"), {
+    name: "MongoServerSelectionError",
+    reason: {
+      servers: new Map([["private.mongodb.net", { error: dnsCause }]]),
+    },
+  });
+  const diagnostic = createStartupDiagnostic(
+    withStartupStage("mongo_connect", selectionError),
+  );
+
+  assert.equal(diagnostic.category, "dns");
+  assert.deepEqual(diagnostic.causeCodes, ["ECONNREFUSED"]);
+  assert.doesNotMatch(JSON.stringify(diagnostic), /user|password|mongodb\.net/);
 });
 
 test("la configuración de Vercel separa API y SPA sin tareas de datos", async () => {

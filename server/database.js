@@ -1,6 +1,7 @@
 import { MongoClient } from "mongodb";
 import { TIME_ZONE } from "./domain.js";
 import { configureMongoDns } from "./dns.js";
+import { withStartupStage } from "./startup-diagnostics.js";
 import clubDetails from "../src/config/club-details.json" with { type: "json" };
 
 export async function initializeDatabase(client, db) {
@@ -109,14 +110,24 @@ export function createDatabaseClient(uri) {
 }
 
 export async function connectDatabase(uri, databaseName) {
-  const client = createDatabaseClient(uri);
+  let client;
+  try {
+    client = createDatabaseClient(uri);
+  } catch (error) {
+    throw withStartupStage("mongo_client", error);
+  }
   try {
     await client.connect();
+  } catch (error) {
+    await client.close().catch(() => {});
+    throw withStartupStage("mongo_connect", error);
+  }
+  try {
     const db = client.db(databaseName);
     await initializeDatabase(client, db);
     return { client, db };
   } catch (error) {
-    await client.close();
-    throw error;
+    await client.close().catch(() => {});
+    throw withStartupStage("mongo_initialize", error);
   }
 }

@@ -1,17 +1,24 @@
 import { createApp } from "./app.js";
 import { connectDatabase } from "./database.js";
+import { withStartupStage } from "./startup-diagnostics.js";
 
 export async function createRuntime(
   config,
   { connect = connectDatabase, buildApp = createApp } = {},
 ) {
-  const { client, db } = await connect(config.uri, config.database);
+  let client;
+  let db;
+  try {
+    ({ client, db } = await connect(config.uri, config.database));
+  } catch (error) {
+    throw withStartupStage("mongo_connect", error);
+  }
   try {
     const { app, store } = buildApp({ client, db, ...config });
     return { app, client, db, store };
   } catch (error) {
-    await client.close();
-    throw error;
+    await client.close().catch(() => {});
+    throw withStartupStage("express_create", error);
   }
 }
 
