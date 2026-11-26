@@ -43,7 +43,7 @@ function BookingModal({
       name: "",
       phone: "",
     }),
-    [courtId, setCourtId] = React.useState(COURTS[0].id),
+    [courtId, setCourtId] = React.useState(baseCourts[0].id),
     [touched, setTouched] = React.useState({}),
     [submitting, setSubmitting] = React.useState(!1),
     [conflictDetails, setConflictDetails] = React.useState(null),
@@ -79,9 +79,9 @@ function BookingModal({
     setCourtId(
       pref ??
         (
-          COURTS.find(
+          courts.find(
             (q) => days[di] && availableSlots(days[di], q, taken).length,
-          ) || COURTS[0]
+          ) || courts[0]
         ).id,
     );
     setSubmitError("");
@@ -104,13 +104,13 @@ function BookingModal({
     selectedDay = customDate
       ? buildDay(customDate, taken?.today || days[0].iso)
       : days[dayIndex],
-    COURTS =
+    courts =
       activeAvailability?.courts?.map((court) => ({
         ...baseCourts.find((saved) => saved.id === court.id),
         ...court,
       })) || baseCourts,
     selectedCourt =
-      selectedSlot && COURTS.find((z) => z.id === selectedSlot.courtId),
+      selectedSlot && courts.find((z) => z.id === selectedSlot.courtId),
     basePrice = selectedCourt ? selectedCourt.price : 0,
     errors = {
       name: form.name.trim().length < 2 ? "Ingresá tu nombre completo" : "",
@@ -143,7 +143,7 @@ function BookingModal({
           }
         : null,
     conflict = (fresh) => {
-      const alternatives = COURTS.flatMap((court) =>
+      const alternatives = courts.flatMap((court) =>
         availableSlots(selectedDay, court, fresh).map((start) => ({
           courtId: court.id,
           start,
@@ -298,7 +298,7 @@ function BookingModal({
                   retainPublicSelection(
                     current,
                     days[q],
-                    COURTS.find((court) => court.id === courtId),
+                    courts.find((court) => court.id === courtId),
                     taken,
                   ),
                 );
@@ -335,7 +335,7 @@ function BookingModal({
               cid={courtId}
               setCid={(q) => {
                 if (q === courtId) return;
-                const nextCourt = COURTS.find((court) => court.id === q);
+                const nextCourt = courts.find((court) => court.id === q);
                 setCourtId(q);
                 setSelectedSlot((current) =>
                   retainPublicSelection(
