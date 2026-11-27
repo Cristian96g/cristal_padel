@@ -23,17 +23,20 @@ Activar **Automatically expose System Environment Variables**. Así la API recon
 
 Agregar en Vercel, al menos para **Preview** y para el entorno de prueba que se vaya a usar:
 
-| Variable           | Valor esperado                                                 |
-| ------------------ | -------------------------------------------------------------- |
-| `MONGODB_URI`      | URI privada `mongodb+srv://...` del usuario de prueba de Atlas |
-| `MONGODB_DATABASE` | `cristal_padel_vercel_prueba` (base distinta de producción)    |
-| `SESSION_SECRET`   | secreto aleatorio de 32 bytes o más                            |
-| `TOKEN_SECRET`     | otro secreto independiente, exactamente 32 bytes hexadecimales |
-| `APP_ORIGINS`      | `https://NOMBRE-DEL-PROYECTO.vercel.app`, sin barra final      |
+| Variable            | Valor esperado                                                    |
+| ------------------- | ----------------------------------------------------------------- |
+| `MONGODB_URI`       | URI privada `mongodb+srv://...` del usuario de prueba de Atlas    |
+| `MONGODB_DATABASE`  | `cristal_padel_vercel_prueba` (base distinta de producción)       |
+| `SESSION_SECRET`    | secreto aleatorio de 32 bytes o más                               |
+| `TOKEN_SECRET`      | otro secreto independiente, exactamente 32 bytes hexadecimales    |
+| `RATE_LIMIT_SECRET` | recomendado: otro secreto independiente de 32 bytes hexadecimales |
+| `APP_ORIGINS`       | `https://NOMBRE-DEL-PROYECTO.vercel.app`, sin barra final         |
 
 No crear variables con prefijo `VITE_`: Vite las incorporaría al JavaScript público. Vercel define `NODE_ENV`, `PORT` y sus variables del sistema; no hace falta agregarlas. En Vercel tampoco se configuran `TRUST_PROXY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` ni `MONGODB_DNS_SERVERS`. El código detecta Vercel, confía en su proxy, exige cookies `Secure` y agrega sus URLs HTTPS permitidas. El DNS opcional queda disponible sólo cuando se define explícitamente, para el entorno local que lo necesita.
 
-Usar secretos diferentes de los de producción y conservarlos en el almacén de variables de Vercel. `.gitignore` y `.vercelignore` excluyen `.env`, variantes de `.env`, datos temporales de MongoDB y la carpeta local de Vercel. Antes de importar, confirmar que ningún `.env` haya sido agregado previamente al historial de Git.
+Usar secretos diferentes de los de producción y conservarlos en el almacén de variables de Vercel. Si `RATE_LIMIT_SECRET` falta, la aplicación usa `TOKEN_SECRET` con separación por propósito; se recomienda definirlo por separado. Los máximos y ventanas `RATE_LIMIT_*` son opcionales y usan los valores provisionales de `.env.example`. `.gitignore` y `.vercelignore` excluyen `.env`, variantes de `.env`, datos temporales de MongoDB y la carpeta local de Vercel. Antes de importar, confirmar que ningún `.env` haya sido agregado previamente al historial de Git.
+
+Preview debe usar una URI y usuario Atlas, nombre de base y secretos distintos de producción. No alcanza con cambiar sólo `MONGODB_DATABASE` si el usuario de la URI conserva permisos sobre otras bases.
 
 ## MongoDB Atlas
 
@@ -49,7 +52,7 @@ El primer administrador de esta base se crea fuera del build, desde una terminal
 - Reservas, pagos, bloqueos, auditoría e idempotencia: MongoDB y transacciones; no dependen de memoria local.
 - Conexión: una promesa y un pool MongoDB por instancia caliente, con hasta 10 conexiones. Un arranque fallido puede reintentarse y Vercel no cierra el pool al terminar cada petición.
 - Archivos: la aplicación no escribe estado operativo al disco de la función. El frontend y los comprobantes se generan desde datos persistidos.
-- Límites de solicitudes: `express-rate-limit` conserva contadores por instancia caliente. Es una protección básica, no un límite global entre instancias. Antes de abrir ampliamente el sitio, configurar límites equivalentes en Vercel Firewall o migrar el contador a un almacén compartido.
+- Límites de solicitudes: login, creación, consulta y cancelación pública usan contadores transaccionales compartidos en MongoDB con HMAC y TTL. `express-rate-limit` conserva además una defensa local por instancia. Vercel Firewall puede complementar estos controles cuando se configure y verifique en el plan real.
 
 ## Verificación posterior al primer Preview
 

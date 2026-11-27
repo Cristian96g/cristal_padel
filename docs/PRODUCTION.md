@@ -4,7 +4,7 @@ Atlas, el administrador y las reservas fueron comprobados por el propietario. No
 
 ## Aplicación y entorno
 
-Compilar con `npm run build` y ejecutar `npm start` desde la raíz del proyecto. Express sirve `dist` y `/api` en el mismo origen. Usar un supervisor del alojamiento para reiniciar el proceso tras una caída y conservar sus logs. Empezar con una sola instancia: el limitador de solicitudes actual reside en memoria.
+Compilar con `npm run build` y ejecutar `npm start` desde la raíz del proyecto. Express sirve `dist` y `/api` en el mismo origen. Usar un supervisor del alojamiento para reiniciar el proceso tras una caída y conservar sus logs. Los límites sensibles usan contadores transaccionales compartidos en MongoDB; el limitador en memoria de Express queda como defensa complementaria de cada instancia.
 
 Configurar en el entorno privado del alojamiento:
 
@@ -12,7 +12,7 @@ Configurar en el entorno privado del alojamiento:
 - `PORT`: puerto interno asignado al servicio.
 - `APP_ORIGINS`: origen HTTPS exacto del dominio público, sin ruta ni barra final.
 - `MONGODB_URI`, `MONGODB_DATABASE` y, si el entorno lo necesita, `MONGODB_DNS_SERVERS`.
-- Conservar `SESSION_SECRET` y especialmente `TOKEN_SECRET`: cambiar este último impide recuperar los enlaces privados cifrados existentes.
+- Conservar `SESSION_SECRET` y especialmente `TOKEN_SECRET`: cambiar este último impide recuperar los enlaces privados cifrados existentes. Definir además un `RATE_LIMIT_SECRET` independiente de 32 bytes hexadecimales; si falta, la aplicación usa `TOKEN_SECRET` con separación por propósito.
 - Quitar `ADMIN_EMAIL` y `ADMIN_PASSWORD` del entorno habitual del servicio una vez creado el administrador.
 
 No incorporar `.env` al artefacto público ni a logs. Conservar los secretos en el almacén privado del alojamiento.

@@ -11,13 +11,13 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-Completá `MONGODB_URI`, `MONGODB_DATABASE`, `SESSION_SECRET`, `TOKEN_SECRET` y `APP_ORIGINS`. Generá **dos valores independientes** con este comando, uno para cada secreto:
+Completá `MONGODB_URI`, `MONGODB_DATABASE`, `SESSION_SECRET`, `TOKEN_SECRET` y `APP_ORIGINS`. También se recomienda definir `RATE_LIMIT_SECRET`. Generá valores independientes con este comando, ejecutándolo una vez para cada secreto:
 
 ```sh
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-`TOKEN_SECRET` debe conservarse junto con los respaldos: cifra los enlaces privados para recuperar exactamente la misma respuesta en un reintento. Cambiar `SESSION_SECRET` invalida las sesiones existentes. No uses prefijo `VITE_` para secretos.
+`TOKEN_SECRET` debe conservarse junto con los respaldos: cifra los enlaces privados para recuperar exactamente la misma respuesta en un reintento. Cambiar `SESSION_SECRET` invalida las sesiones existentes. `RATE_LIMIT_SECRET` es opcional y, si falta, usa `TOKEN_SECRET` con separación por propósito; en entornos publicados conviene establecer otro valor de 64 caracteres hexadecimales. Los límites provisionales y sus variables opcionales figuran en `.env.example` y `docs/SECURITY-REVIEW.md`. No uses prefijo `VITE_` para secretos.
 
 Para MongoDB Atlas, creá una base y un usuario con permisos sobre ella, habilitá la IP del servidor y pegá su URI `mongodb+srv://...` en `.env`. No se incluyen credenciales predeterminadas.
 
@@ -79,7 +79,7 @@ npm start
 
 Configurá `NODE_ENV=production`, `APP_ORIGINS=https://tu-dominio` y serví Express detrás de HTTPS. Express entrega `dist` y la API en el mismo origen. Las cookies de producción son `Secure`, `HttpOnly`, `SameSite=Strict`, con vencimiento de 8 horas renovable. Usá `TRUST_PROXY=1` sólo detrás de **un proxy controlado**, impidiendo el acceso directo al backend. Sin HTTPS no se inicia una sesión de producción en el navegador.
 
-Las sesiones se guardan en MongoDB. El limitador de solicitudes es por proceso: para desplegar varias instancias, agregá un almacén compartido al limitador o límites equivalentes en el proxy. Las transacciones de reservas sí funcionan entre instancias.
+Las sesiones y los límites sensibles de login, creación, consulta y cancelación pública se comparten mediante MongoDB. Los contadores usan identificadores HMAC y vencimiento TTL, por lo que funcionan entre instancias. `express-rate-limit` continúa como defensa local complementaria. Las transacciones de reservas también funcionan entre instancias.
 
 `npm run preview` sólo sirve el frontend compilado; para probar el sistema integrado usá Vite con su proxy o Express en producción.
 
