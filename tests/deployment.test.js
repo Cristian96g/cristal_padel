@@ -20,11 +20,22 @@ test("Vercel activa HTTPS/proxy y admite los orígenes del sistema", () => {
     VERCEL_ENV: "preview",
     VERCEL_URL: "cristal-padel-git-demo.vercel.app",
     VERCEL_BRANCH_URL: "cristal-padel-demo.vercel.app",
+    RATE_LIMIT_CREATE_IP_MAX: "7",
+    RATE_LIMIT_CREATE_IP_WINDOW_SECONDS: "120",
   });
 
   assert.equal(config.production, true);
   assert.equal(config.trustProxy, true);
   assert.equal(config.serveStatic, false);
+  assert.equal(config.rateLimitSecret, "a".repeat(64));
+  assert.deepEqual(config.publicRateLimits.create.ip, {
+    limit: 7,
+    windowMs: 120000,
+  });
+  assert.deepEqual(config.publicRateLimits.lookup.token, {
+    limit: 10,
+    windowMs: 900000,
+  });
   assert.deepEqual(config.origins, [
     "https://cristal-padel.vercel.app",
     "https://cristal-padel-git-demo.vercel.app",
@@ -182,4 +193,20 @@ test("la configuración de Vercel separa API y SPA sin tareas de datos", async (
   assert.equal(packageJson.scripts.build, "vite build");
   assert.doesNotMatch(packageJson.scripts.build, /admin|migrat|database/i);
   assert.equal(viteConfig.base, "/");
+  const globalHeaders = vercel.headers.find(
+    (entry) => entry.source === "/(.*)",
+  ).headers;
+  const header = (name) => globalHeaders.find(({ key }) => key === name)?.value;
+  assert.equal(header("Referrer-Policy"), "no-referrer");
+  assert.equal(header("X-Content-Type-Options"), "nosniff");
+  assert.equal(header("X-Frame-Options"), "DENY");
+  assert.equal(header("Strict-Transport-Security"), "max-age=31536000");
+  assert.match(
+    header("Content-Security-Policy-Report-Only"),
+    /default-src 'self'/,
+  );
+  assert.doesNotMatch(
+    header("Content-Security-Policy-Report-Only"),
+    /unsafe-eval|default-src \*/,
+  );
 });

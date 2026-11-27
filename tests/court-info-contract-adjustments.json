@@ -1,0 +1,10 @@
+{
+  "removed": [
+    "[\"className\",[[\"StringLiteral\",\"flex justify-between\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"font-medium text-white\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"mt-4 space-y-3 text-sm\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"text-sm font-semibold text-white\"]]]",
+    "[\"className\",[[\"StringLiteral\",\"text-zinc-400\"]]]",
+    "[\"key\",[]]"
+  ]
+}

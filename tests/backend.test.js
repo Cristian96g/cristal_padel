@@ -8,8 +8,9 @@ import { connectDatabase, initializeDatabase } from "../server/database.js";
 import { createAdmin } from "../server/auth.js";
 import { createApp } from "../server/app.js";
 import { clubNow, decryptToken } from "../server/domain.js";
+import { createSharedRateLimiter } from "../server/shared-rate-limit.js";
 
-let replica, client, db, app, admin, csrf, tokenSecret;
+let replica, client, db, app, admin, csrf, tokenSecret, adminPassword;
 const origin = "http://localhost:5175";
 const date = "2030-06-15";
 const payload = (overrides = {}) => ({
@@ -101,16 +102,17 @@ before(
       origins: [origin],
       now: () => new Date("2030-06-14T12:00:00Z"),
       rateLimits: false,
+      publicRateLimiting: false,
     }));
-    const password = randomBytes(24).toString("hex");
-    await createAdmin(db, "test@example.invalid", password);
+    adminPassword = randomBytes(24).toString("hex");
+    await createAdmin(db, "test@example.invalid", adminPassword);
     admin = request.agent(app);
     const session = await admin.get("/api/auth/session");
     const login = await admin
       .post("/api/auth/login")
       .set("Origin", origin)
       .set("X-CSRF-Token", session.body.csrf)
-      .send({ email: "test@example.invalid", password });
+      .send({ email: "test@example.invalid", password: adminPassword });
     assert.equal(login.status, 200);
     csrf = login.body.csrf;
   },
@@ -153,6 +155,359 @@ test("actualiza únicamente la descripción persistida de ambas canchas", async 
     for (const court of originalCourts)
       await db.collection("courts").replaceOne({ _id: court._id }, court);
   }
+});
+
+test("login limita fallos entre instancias y la sesión tiene vencimiento absoluto", async () => {
+  let current = new Date("2030-06-14T12:00:00Z");
+  const securityConfig = {
+    client,
+    db,
+    sessionSecret: randomBytes(32).toString("hex"),
+    tokenSecret,
+    origins: [origin],
+    now: () => current,
+    rateLimits: false,
+  };
+  const { app: securityAppA } = createApp(securityConfig);
+  const { app: securityAppB } = createApp(securityConfig);
+  const agentA = request.agent(securityAppA);
+  const agentB = request.agent(securityAppB);
+  const sessionA = await agentA.get("/api/auth/session");
+  const sessionB = await agentB.get("/api/auth/session");
+  const failedLogin = (agent, csrfToken) =>
+    agent
+      .post("/api/auth/login")
+      .set("Origin", origin)
+      .set("X-CSRF-Token", csrfToken)
+      .send({ email: "test@example.invalid", password: "incorrect-password" });
+  const firstFailure = await failedLogin(agentA, sessionA.body.csrf);
+  const unknownAccount = await agentB
+    .post("/api/auth/login")
+    .set("Origin", origin)
+    .set("X-CSRF-Token", sessionB.body.csrf)
+    .send({ email: "unknown@example.invalid", password: "incorrect-password" });
+  assert.equal(firstFailure.status, 401);
+  assert.equal(unknownAccount.status, 401);
+  assert.equal(unknownAccount.body.error, firstFailure.body.error);
+
+  for (let attempt = 2; attempt <= 5; attempt += 1)
+    assert.equal(
+      (
+        await failedLogin(
+          attempt % 2 ? agentA : agentB,
+          attempt % 2 ? sessionA.body.csrf : sessionB.body.csrf,
+        )
+      ).status,
+      401,
+    );
+  assert.equal((await failedLogin(agentB, sessionB.body.csrf)).status, 429);
+  assert.equal((await failedLogin(agentA, sessionA.body.csrf)).status, 429);
+  const storedAttempts = await db
+    .collection("rateLimitCounters")
+    .find({ operation: "admin_login" })
+    .toArray();
+  assert.ok(storedAttempts.length >= 2);
+  assert.doesNotMatch(
+    JSON.stringify(storedAttempts),
+    /test@example\.invalid|incorrect-password|127\.0\.0\.1/,
+  );
+
+  current = new Date(current.getTime() + 16 * 60 * 1000);
+  assert.equal((await failedLogin(agentA, sessionA.body.csrf)).status, 401);
+  const login = await agentA
+    .post("/api/auth/login")
+    .set("Origin", origin)
+    .set("X-CSRF-Token", sessionA.body.csrf)
+    .send({ email: "test@example.invalid", password: adminPassword });
+  assert.equal(login.status, 200);
+  assert.equal((await agentA.get("/api/admin/agenda")).status, 200);
+
+  current = new Date(current.getTime() + 24 * 60 * 60 * 1000);
+  assert.equal((await agentA.get("/api/admin/agenda")).status, 401);
+  const expired = await agentA.get("/api/auth/session");
+  assert.equal(expired.status, 200);
+  assert.equal(expired.body.authenticated, false);
+  assert.equal(typeof expired.body.csrf, "string");
+});
+
+test("API privada evita caché compartida y configura la cookie de producción", async () => {
+  const { app: productionApp } = createApp({
+    client,
+    db,
+    sessionSecret: randomBytes(32).toString("hex"),
+    tokenSecret,
+    origins: [origin],
+    production: true,
+    trustProxy: true,
+    rateLimits: false,
+  });
+  const session = await request(productionApp)
+    .get("/api/auth/session")
+    .set("X-Forwarded-Proto", "https");
+  assert.equal(session.status, 200);
+  assert.equal(session.headers["cache-control"], "no-store");
+  assert.equal(session.headers["cdn-cache-control"], "no-store");
+  assert.equal(session.headers["vercel-cdn-cache-control"], "no-store");
+  const setCookie = session.headers["set-cookie"]?.[0] || "";
+  assert.match(setCookie, /^cristal\.sid=/);
+  assert.match(setCookie, /; Path=\//);
+  assert.match(setCookie, /; HttpOnly/);
+  assert.match(setCookie, /; Secure/);
+  assert.match(setCookie, /; SameSite=Strict/);
+  assert.doesNotMatch(setCookie, /; Domain=/);
+});
+
+test("limitador público es compartido, atómico, idempotente, temporal y fail-closed", async () => {
+  const limitDb = client.db("cristal_rate_limit_test");
+  await limitDb.dropDatabase();
+  await initializeDatabase(client, limitDb);
+  await limitDb.collection("settings").updateOne(
+    { _id: "club" },
+    {
+      $set: {
+        playerCancellation: { configured: true, enabled: true, minHours: 0 },
+      },
+    },
+  );
+  let current = new Date("2030-06-14T12:00:00Z");
+  const limiterSecret = randomBytes(32).toString("hex");
+  const limits = {
+    create: {
+      ip: { limit: 1, windowMs: 60 * 60 * 1000 },
+      phone: { limit: 10, windowMs: 60 * 60 * 1000 },
+    },
+    lookup: {
+      ip: { limit: 1, windowMs: 60 * 60 * 1000 },
+      token: { limit: 10, windowMs: 60 * 60 * 1000 },
+    },
+    cancel: {
+      ip: { limit: 1, windowMs: 60 * 60 * 1000 },
+      token: { limit: 10, windowMs: 60 * 60 * 1000 },
+    },
+  };
+  const config = {
+    client,
+    db: limitDb,
+    sessionSecret: randomBytes(32).toString("hex"),
+    tokenSecret,
+    rateLimitSecret: limiterSecret,
+    origins: [origin],
+    now: () => current,
+    rateLimits: false,
+    publicRateLimits: limits,
+  };
+  const { app: firstInstance } = createApp(config);
+  const { app: secondInstance } = createApp(config);
+  const createThrough = (target, start, key, phone = "2966123456") =>
+    request(target)
+      .post("/api/reservations")
+      .set("Origin", origin)
+      .set("Idempotency-Key", key)
+      .send(payload({ date: "2030-06-16", start, phone }));
+  const concurrentKeys = [randomUUID(), randomUUID()];
+  const concurrent = await Promise.all([
+    createThrough(firstInstance, 480, concurrentKeys[0]),
+    createThrough(secondInstance, 570, concurrentKeys[1]),
+  ]);
+  assert.deepEqual(concurrent.map(({ status }) => status).sort(), [201, 429]);
+  const rejected = concurrent.find(({ status }) => status === 429);
+  const rejectedIndex = concurrent.findIndex(({ status }) => status === 429);
+  assert.match(rejected.headers["retry-after"], /^\d+$/);
+  assert.match(rejected.body.error, /límite temporal/i);
+  const firstCreated = concurrent.find(({ status }) => status === 201);
+
+  current = new Date(current.getTime() + 61 * 60 * 1000);
+  const expiredDecisionRetry = await createThrough(
+    secondInstance,
+    rejectedIndex === 0 ? 480 : 570,
+    concurrentKeys[rejectedIndex],
+  );
+  assert.equal(expiredDecisionRetry.status, 201);
+
+  current = new Date(current.getTime() + 61 * 60 * 1000);
+  const retryKey = randomUUID();
+  const original = await createThrough(firstInstance, 660, retryKey);
+  const retry = await createThrough(secondInstance, 660, retryKey);
+  assert.equal(original.status, 201);
+  assert.equal(retry.status, 201);
+  assert.equal(retry.body.code, original.body.code);
+  assert.equal(
+    await limitDb
+      .collection("reservations")
+      .countDocuments({ code: original.body.code }),
+    1,
+  );
+  assert.equal(
+    (await createThrough(firstInstance, 750, randomUUID())).status,
+    429,
+  );
+
+  current = new Date(current.getTime() + 61 * 60 * 1000);
+  assert.equal(
+    (await createThrough(secondInstance, 840, randomUUID())).status,
+    201,
+  );
+  const counters = await limitDb
+    .collection("rateLimitCounters")
+    .find({})
+    .toArray();
+  const charges = await limitDb
+    .collection("rateLimitCharges")
+    .find({})
+    .toArray();
+  const stored = JSON.stringify([...counters, ...charges]);
+  assert.doesNotMatch(stored, /2966123456|127\.0\.0\.1/);
+  assert.doesNotMatch(stored, new RegExp(firstCreated.body.token));
+  assert.ok(
+    counters.every(({ expiresAt, createdAt }) => expiresAt > createdAt),
+  );
+
+  const firstLookup = await request(firstInstance)
+    .post("/api/reservations/lookup")
+    .set("Origin", origin)
+    .send({ token: firstCreated.body.token });
+  assert.equal(firstLookup.status, 200);
+  const secondLookup = await request(secondInstance)
+    .post("/api/reservations/lookup")
+    .set("Origin", origin)
+    .send({ token: firstCreated.body.token });
+  assert.equal(secondLookup.status, 429);
+  assert.match(secondLookup.headers["retry-after"], /^\d+$/);
+
+  current = new Date(current.getTime() + 61 * 60 * 1000);
+  const cancellationKey = randomUUID();
+  const cancellationBody = {
+    token: original.body.token,
+    expectedRevision: original.body.revision,
+    reason: "Cambio de planes",
+  };
+  const cancel = () =>
+    request(firstInstance)
+      .post("/api/reservations/cancel")
+      .set("Origin", origin)
+      .set("Idempotency-Key", cancellationKey)
+      .send(cancellationBody);
+  assert.equal((await cancel()).status, 200);
+  assert.equal((await cancel()).status, 200);
+  const otherCancellation = await request(secondInstance)
+    .post("/api/reservations/cancel")
+    .set("Origin", origin)
+    .set("Idempotency-Key", randomUUID())
+    .send(cancellationBody);
+  assert.equal(otherCancellation.status, 429);
+
+  const phoneLimits = {
+    ...limits,
+    create: {
+      ip: { limit: 10, windowMs: 60 * 60 * 1000 },
+      phone: { limit: 1, windowMs: 60 * 60 * 1000 },
+    },
+  };
+  const { app: trustedProxyApp } = createApp({
+    ...config,
+    trustProxy: true,
+    publicRateLimits: phoneLimits,
+  });
+  const firstPhone = await request(trustedProxyApp)
+    .post("/api/reservations")
+    .set("Origin", origin)
+    .set("X-Forwarded-For", "198.51.100.10")
+    .set("Idempotency-Key", randomUUID())
+    .send(payload({ date: "2030-06-16", start: 1020, phone: "2966 123-456" }));
+  const repeatedPhone = await request(trustedProxyApp)
+    .post("/api/reservations")
+    .set("Origin", origin)
+    .set("X-Forwarded-For", "198.51.100.11")
+    .set("Idempotency-Key", randomUUID())
+    .send(payload({ date: "2030-06-16", start: 1110, phone: "(2966) 123456" }));
+  assert.equal(firstPhone.status, 201);
+  assert.equal(repeatedPhone.status, 429);
+
+  const finalRateData = JSON.stringify([
+    ...(await limitDb.collection("rateLimitCounters").find({}).toArray()),
+    ...(await limitDb.collection("rateLimitCharges").find({}).toArray()),
+  ]);
+  assert.doesNotMatch(finalRateData, new RegExp(firstCreated.body.token));
+  assert.doesNotMatch(finalRateData, new RegExp(original.body.token));
+  assert.doesNotMatch(finalRateData, /2966123456|2966 123-456|198\.51\.100/);
+
+  const realLimiter = createSharedRateLimiter({
+    client,
+    db: limitDb,
+    secret: limiterSecret,
+    now: () => current,
+  });
+  const { app: unavailableStoreApp } = createApp({
+    ...config,
+    sharedRateLimiter: {
+      ...realLimiter,
+      consume: async () => {
+        throw Error("simulated store failure");
+      },
+    },
+  });
+  const beforeFailure = await limitDb
+    .collection("reservations")
+    .countDocuments();
+  assert.equal(
+    (await createThrough(unavailableStoreApp, 930, randomUUID())).status,
+    503,
+  );
+  assert.equal(
+    await limitDb.collection("reservations").countDocuments(),
+    beforeFailure,
+  );
+  assert.equal(
+    (
+      await request(unavailableStoreApp)
+        .post("/api/reservations/lookup")
+        .set("Origin", origin)
+        .send({ token: firstCreated.body.token })
+    ).status,
+    503,
+  );
+  const activeBeforeFailure = await limitDb
+    .collection("reservations")
+    .findOne({ code: firstCreated.body.code });
+  assert.equal(
+    (
+      await request(unavailableStoreApp)
+        .post("/api/reservations/cancel")
+        .set("Origin", origin)
+        .set("Idempotency-Key", randomUUID())
+        .send({
+          token: firstCreated.body.token,
+          expectedRevision: firstCreated.body.revision,
+          reason: "No debe ejecutarse",
+        })
+    ).status,
+    503,
+  );
+  assert.equal(
+    (
+      await limitDb
+        .collection("reservations")
+        .findOne({ code: firstCreated.body.code })
+    ).active,
+    activeBeforeFailure.active,
+  );
+  const limitAdminPassword = randomBytes(24).toString("hex");
+  await createAdmin(limitDb, "rate-admin@example.invalid", limitAdminPassword);
+  const limitAdmin = request.agent(unavailableStoreApp);
+  const anonymousSession = await limitAdmin.get("/api/auth/session");
+  const loggedIn = await limitAdmin
+    .post("/api/auth/login")
+    .set("Origin", origin)
+    .set("X-CSRF-Token", anonymousSession.body.csrf)
+    .send({
+      email: "rate-admin@example.invalid",
+      password: limitAdminPassword,
+    });
+  assert.equal(loggedIn.status, 200);
+  assert.equal(
+    (await limitAdmin.get("/api/admin/agenda?date=2030-06-16")).status,
+    200,
+  );
 });
 
 test("reserva pública visible en agenda, persistencia y consulta privada mínima", async () => {
@@ -1185,10 +1540,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
     expectedRevision: 0,
   });
   assert.equal(payment.status, 201);
-  await db.collection("reservations").updateOne(
-    { _id: reservation._id },
-    { $set: { date: "2030-06-14", start: 540, end: 630 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: reservation._id },
+      { $set: { date: "2030-06-14", start: 540, end: 630 } },
+    );
   const atStart = {
     status: "attended",
     reason: "",
@@ -1267,10 +1624,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
     .send({ token: created.body.token });
   assert.equal(privateResult.body.attendanceStatus, undefined);
   assert.equal(privateResult.body.attendanceRevision, undefined);
-  await db.collection("reservations").updateOne(
-    { _id: reservation._id },
-    { $set: { date: "2030-11-01", start: 480, end: 570 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: reservation._id },
+      { $set: { date: "2030-11-01", start: 480, end: 570 } },
+    );
 
   const endedCreated = await book(
     payload({ date: "2030-11-02", courtId: 1, start: 480 }),
@@ -1278,10 +1637,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
   const ended = await db
     .collection("reservations")
     .findOne({ code: endedCreated.body.code });
-  await db.collection("reservations").updateOne(
-    { _id: ended._id },
-    { $set: { date: "2030-06-14", start: 450, end: 540 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: ended._id },
+      { $set: { date: "2030-06-14", start: 450, end: 540 } },
+    );
   assert.equal(
     (
       await adminAttendance(ended._id, {
@@ -1293,10 +1654,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
     ).status,
     200,
   );
-  await db.collection("reservations").updateOne(
-    { _id: ended._id },
-    { $set: { date: "2030-11-02", start: 480, end: 570 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: ended._id },
+      { $set: { date: "2030-11-02", start: 480, end: 570 } },
+    );
 
   const concurrentCreated = await book(
     payload({ date: "2030-11-03", courtId: 1, start: 480 }),
@@ -1304,10 +1667,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
   const concurrent = await db
     .collection("reservations")
     .findOne({ code: concurrentCreated.body.code });
-  await db.collection("reservations").updateOne(
-    { _id: concurrent._id },
-    { $set: { date: "2030-06-14", start: 450, end: 540 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: concurrent._id },
+      { $set: { date: "2030-06-14", start: 450, end: 540 } },
+    );
   const concurrentBody = {
     reason: "",
     expectedRevision: 0,
@@ -1334,10 +1699,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
     }),
     1,
   );
-  await db.collection("reservations").updateOne(
-    { _id: concurrent._id },
-    { $set: { date: "2030-11-03", start: 480, end: 570 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: concurrent._id },
+      { $set: { date: "2030-11-03", start: 480, end: 570 } },
+    );
 
   const cancelledCreated = await book(
     payload({ date: "2030-11-04", courtId: 1, start: 480 }),
@@ -1379,10 +1746,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
     start: activeRecurring.start,
     end: activeRecurring.end,
   };
-  await db.collection("reservations").updateOne(
-    { _id: activeRecurring._id },
-    { $set: { date: "2030-06-14", start: 480, end: 570 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: activeRecurring._id },
+      { $set: { date: "2030-06-14", start: 480, end: 570 } },
+    );
   assert.equal(
     (
       await adminAttendance(activeRecurring._id, {
@@ -1399,18 +1768,15 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
       .attendanceStatus,
     "unregistered",
   );
-  await db.collection("reservations").updateOne(
-    { _id: activeRecurring._id },
-    { $set: originalRecurringTime },
-  );
+  await db
+    .collection("reservations")
+    .updateOne({ _id: activeRecurring._id }, { $set: originalRecurringTime });
   const absentFilter = await admin.get(
     "/api/admin/reservations?attendanceStatus=absent&pageSize=50",
   );
   assert.equal(absentFilter.status, 200);
   assert.ok(
-    absentFilter.body.items.every(
-      (item) => item.attendanceStatus === "absent",
-    ),
+    absentFilter.body.items.every((item) => item.attendanceStatus === "absent"),
   );
   const firstToday = await book(
     payload({ date: "2030-06-14", courtId: 1, start: 570 }),
@@ -1436,8 +1802,12 @@ test("asistencia administrativa respeta horarios, correcciones, concurrencia y p
     false,
   );
   assert.ok(
-    todayList.body.items.findIndex((item) => item.code === firstToday.body.code) <
-      todayList.body.items.findIndex((item) => item.code === secondToday.body.code),
+    todayList.body.items.findIndex(
+      (item) => item.code === firstToday.body.code,
+    ) <
+      todayList.body.items.findIndex(
+        (item) => item.code === secondToday.body.code,
+      ),
   );
 });
 
@@ -1644,8 +2014,11 @@ test("regeneración administrativa rota el acceso, es idempotente y conserva la 
     recurringOccurrence.code,
   );
   assert.equal(
-    (await db.collection("reservations").findOne({ _id: anotherOccurrence._id }))
-      .tokenHash,
+    (
+      await db
+        .collection("reservations")
+        .findOne({ _id: anotherOccurrence._id })
+    ).tokenHash,
     anotherHash,
   );
   assert.equal(
@@ -1727,9 +2100,7 @@ test("endpoints administrativos requieren sesión y CSRF; logout invalida sesió
 });
 test("cancelación privada respeta política, plazo, reintentos, concurrencia, pagos y turnos fijos", async () => {
   const setPolicy = async (enabled, minHours) => {
-    const agenda = (
-      await admin.get("/api/admin/agenda?date=2030-07-14")
-    ).body;
+    const agenda = (await admin.get("/api/admin/agenda?date=2030-07-14")).body;
     return adminPut("/configuration", {
       version: agenda.version,
       courts: agenda.courts,
@@ -1833,10 +2204,12 @@ test("cancelación privada respeta política, plazo, reintentos, concurrencia, p
   const startedRecord = await db
     .collection("reservations")
     .findOne({ code: started.body.code });
-  await db.collection("reservations").updateOne(
-    { _id: startedRecord._id },
-    { $set: { date: "2030-06-14", start: 480, end: 570 } },
-  );
+  await db
+    .collection("reservations")
+    .updateOne(
+      { _id: startedRecord._id },
+      { $set: { date: "2030-06-14", start: 480, end: 570 } },
+    );
   assert.equal(
     (await playerCancel(started.body.token, 0, randomUUID())).status,
     409,
@@ -1847,13 +2220,7 @@ test("cancelación privada respeta política, plazo, reintentos, concurrencia, p
     true,
   );
   assert.equal(
-    (
-      await playerCancel(
-        "not-a-private-token",
-        0,
-        randomUUID(),
-      )
-    ).status,
+    (await playerCancel("not-a-private-token", 0, randomUUID())).status,
     404,
   );
 
@@ -1905,10 +2272,7 @@ test("cancelación privada respeta política, plazo, reintentos, concurrencia, p
     .sort({ seriesOccurrenceDate: 1 })
     .toArray();
   assert.ok(occurrences.length > 1);
-  const occurrenceToken = decryptToken(
-    occurrences[0].tokenCipher,
-    tokenSecret,
-  );
+  const occurrenceToken = decryptToken(occurrences[0].tokenCipher, tokenSecret);
   assert.equal(
     (
       await playerCancel(
@@ -1929,9 +2293,7 @@ test("cancelación privada respeta política, plazo, reintentos, concurrencia, p
 });
 
 test("la disponibilidad y creación pública respetan la anticipación configurada", async () => {
-  const current = (
-    await admin.get("/api/admin/agenda?date=2030-06-14")
-  ).body;
+  const current = (await admin.get("/api/admin/agenda?date=2030-06-14")).body;
   assert.equal(
     (
       await adminPut("/configuration", {
@@ -1951,41 +2313,26 @@ test("la disponibilidad y creación pública respetan la anticipación configura
     assert.equal(boundary.body.bookingAdvanceDays, 14);
     assert.equal(boundary.body.lastBookableDate, "2030-06-28");
     assert.equal(
-      (
-        await request(app).get(
-          "/api/availability?from=2030-06-29&days=1",
-        )
-      ).status,
+      (await request(app).get("/api/availability?from=2030-06-29&days=1"))
+        .status,
       400,
     );
     assert.equal(
-      (
-        await book(
-          payload({ date: "2030-06-28", courtId: 2, start: 480 }),
-        )
-      ).status,
+      (await book(payload({ date: "2030-06-28", courtId: 2, start: 480 })))
+        .status,
       201,
     );
     assert.equal(
-      (
-        await book(
-          payload({ date: "2030-06-29", courtId: 2, start: 480 }),
-        )
-      ).status,
+      (await book(payload({ date: "2030-06-29", courtId: 2, start: 480 })))
+        .status,
       400,
     );
     assert.equal(
-      (
-        await admin.get(
-          "/api/admin/agenda?date=2030-06-29",
-        )
-      ).status,
+      (await admin.get("/api/admin/agenda?date=2030-06-29")).status,
       200,
     );
   } finally {
-    const latest = (
-      await admin.get("/api/admin/agenda?date=2030-06-14")
-    ).body;
+    const latest = (await admin.get("/api/admin/agenda?date=2030-06-14")).body;
     const restored = await adminPut("/configuration", {
       version: latest.version,
       courts: latest.courts,

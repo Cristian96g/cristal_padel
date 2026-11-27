@@ -60,10 +60,12 @@ export async function initializeDatabase(client, db) {
       { upsert: true },
     );
   }
-  await db.collection("courts").updateMany(
-    { _id: { $in: [1, 2] }, type: { $ne: COURT_DESCRIPTION } },
-    { $set: { type: COURT_DESCRIPTION } },
-  );
+  await db
+    .collection("courts")
+    .updateMany(
+      { _id: { $in: [1, 2] }, type: { $ne: COURT_DESCRIPTION } },
+      { $set: { type: COURT_DESCRIPTION } },
+    );
   await db
     .collection("reservations")
     .createIndex({ idempotencyKey: 1 }, { unique: true });
@@ -86,6 +88,12 @@ export async function initializeDatabase(client, db) {
     .collection("blocks")
     .createIndex({ date: 1, courtId: 1, active: 1, start: 1 });
   await db.collection("admins").createIndex({ email: 1 }, { unique: true });
+  await db
+    .collection("rateLimitCounters")
+    .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await db
+    .collection("rateLimitCharges")
+    .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await db.collection("audit").createIndex({ entityId: 1, at: 1 });
   await db
     .collection("payments")

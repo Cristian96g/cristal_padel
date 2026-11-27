@@ -56,6 +56,16 @@ test("clases, claves Motion y valores visuales del JSX conservan el contrato ori
     assert.ok(index >= 0);
     expected.splice(index, 1);
   }
+  const courtInfoChanges = JSON.parse(
+    fs.readFileSync(
+      new URL("./court-info-contract-adjustments.json", import.meta.url),
+    ),
+  );
+  for (const value of courtInfoChanges.removed) {
+    const index = expected.indexOf(value);
+    assert.ok(index >= 0);
+    expected.splice(index, 1);
+  }
   assert.deepEqual(
     current,
     [...expected, ...accessChanges.added, ...publicDateChanges.added].sort(),

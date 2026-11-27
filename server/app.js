@@ -5,10 +5,17 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { authHandlers } from "./auth.js";
+import { authHandlers, SESSION_IDLE_MS } from "./auth.js";
 import { createBookingService } from "./reservations.js";
 import { assert } from "./domain.js";
 import { healthRouter } from "./health.js";
+import {
+  createSharedRateLimiter,
+  DEFAULT_PUBLIC_RATE_LIMITS,
+  normalizedClientIp,
+  normalizedPhoneSignal,
+  retryAfterSeconds,
+} from "./shared-rate-limit.js";
 
 export function createApp({
   client,
@@ -21,6 +28,10 @@ export function createApp({
   serveStatic = production,
   now,
   rateLimits = true,
+  publicRateLimiting = true,
+  publicRateLimits = DEFAULT_PUBLIC_RATE_LIMITS,
+  rateLimitSecret = tokenSecret,
+  sharedRateLimiter,
 }) {
   assert(
     sessionSecret?.length >= 32,
@@ -29,6 +40,10 @@ export function createApp({
   assert(
     /^[a-f0-9]{64}$/i.test(tokenSecret || ""),
     "TOKEN_SECRET debe contener 32 bytes hexadecimales.",
+  );
+  assert(
+    /^[a-f0-9]{64}$/i.test(rateLimitSecret || ""),
+    "RATE_LIMIT_SECRET debe contener 32 bytes hexadecimales.",
   );
   assert(
     Array.isArray(origins) && origins.length > 0,
@@ -46,6 +61,8 @@ export function createApp({
   );
   app.use("/api", (req, res, next) => {
     res.set("Cache-Control", "no-store");
+    res.set("CDN-Cache-Control", "no-store");
+    res.set("Vercel-CDN-Cache-Control", "no-store");
     next();
   });
   app.use("/api/health", healthRouter(db));
@@ -68,7 +85,7 @@ export function createApp({
     client,
     dbName: db.databaseName,
     collectionName: "sessions",
-    ttl: 8 * 60 * 60,
+    ttl: SESSION_IDLE_MS / 1000,
   });
   app.use(
     "/api",
@@ -83,7 +100,7 @@ export function createApp({
         httpOnly: true,
         sameSite: "strict",
         secure: production,
-        maxAge: 8 * 60 * 60 * 1000,
+        maxAge: SESSION_IDLE_MS,
         path: "/",
       },
     }),
@@ -98,26 +115,110 @@ export function createApp({
           message: { error: "Demasiados intentos. Esperá unos minutos." },
         })
       : (req, res, next) => next();
+  const sharedLimiter =
+    sharedRateLimiter ||
+    createSharedRateLimiter({ client, db, secret: rateLimitSecret, now });
+  const publicLimit = (operation, buildRules, buildRequestKey) =>
+    publicRateLimiting
+      ? async (req, res, next) => {
+          try {
+            const result = await sharedLimiter.consume({
+              operation,
+              rules: buildRules(req),
+              requestKey: buildRequestKey?.(req),
+            });
+            if (!result.allowed) {
+              res.set(
+                "Retry-After",
+                String(retryAfterSeconds(result.retryAt, now)),
+              );
+              return res.status(429).json({
+                error:
+                  "Se alcanzó el límite temporal de solicitudes. Esperá antes de volver a intentar.",
+              });
+            }
+            next();
+          } catch {
+            res.status(503).json({
+              error:
+                "La protección del servicio no está disponible temporalmente. Tus datos se conservaron; reintentá más tarde.",
+            });
+          }
+        }
+      : (req, res, next) => next();
+  const rule = (dimension, subject, limits) => ({
+    dimension,
+    subject,
+    limit: limits.limit,
+    windowMs: limits.windowMs,
+  });
+  const ipRule = (req, limits) => rule("ip", normalizedClientIp(req), limits);
+  const retryIdentity = (req) => {
+    const key = req.get("Idempotency-Key");
+    return typeof key === "string"
+      ? `${key}\0${JSON.stringify(req.body || {})}`
+      : undefined;
+  };
   const booking = createBookingService({ client, db, tokenSecret, now });
-  const auth = authHandlers(db);
+  const auth = authHandlers(db, { now, rateLimiter: sharedLimiter });
   app.get("/api/availability", limited(180, 60000), async (req, res) =>
     res.json(
       await booking.availability(req.query.from, Number(req.query.days || 7)),
     ),
   );
-  app.post("/api/reservations", limited(30, 60000), async (req, res) =>
-    res
-      .status(201)
-      .json(await booking.create(req.body, req.get("Idempotency-Key"))),
+  app.post(
+    "/api/reservations",
+    limited(30, 60000),
+    publicLimit(
+      "reservation_create",
+      (req) => [
+        ipRule(req, publicRateLimits.create.ip),
+        rule(
+          "phone",
+          normalizedPhoneSignal(req.body.phone),
+          publicRateLimits.create.phone,
+        ),
+      ],
+      retryIdentity,
+    ),
+    async (req, res) =>
+      res
+        .status(201)
+        .json(await booking.create(req.body, req.get("Idempotency-Key"))),
   );
   // Token in JSON rather than URL prevents it appearing in normal access logs.
-  app.post("/api/reservations/lookup", limited(30, 60000), async (req, res) =>
-    res.json(await booking.lookup(req.body.token)),
+  app.post(
+    "/api/reservations/lookup",
+    limited(30, 60000),
+    publicLimit("reservation_lookup", (req) => [
+      ipRule(req, publicRateLimits.lookup.ip),
+      rule(
+        "token",
+        String(req.body.token || ""),
+        publicRateLimits.lookup.token,
+      ),
+    ]),
+    async (req, res) => res.json(await booking.lookup(req.body.token)),
   );
-  app.post("/api/reservations/cancel", limited(10, 60000), async (req, res) =>
-    res.json(
-      await booking.cancelByPlayer(req.body, req.get("Idempotency-Key")),
+  app.post(
+    "/api/reservations/cancel",
+    limited(10, 60000),
+    publicLimit(
+      "reservation_cancel",
+      (req) => [
+        ipRule(req, publicRateLimits.cancel.ip),
+        rule(
+          "token",
+          String(req.body.token || ""),
+          publicRateLimits.cancel.token,
+        ),
+      ],
+      retryIdentity,
     ),
+    async (req, res) =>
+      res.json(
+        await booking.cancelByPlayer(req.body, req.get("Idempotency-Key")),
+      ),
   );
   app.get("/api/auth/session", limited(60, 60000), auth.sessionInfo);
   app.post("/api/auth/login", limited(10, 15 * 60000), auth.csrf, auth.login);
@@ -293,6 +394,8 @@ export function createApp({
   }
   app.use((error, req, res, next) => {
     const status = error.status || 500;
+    if (status === 429 && error.retryAfter)
+      res.set("Retry-After", String(error.retryAfter));
     if (status >= 500)
       console.error("API error:", error.name, error.code || "");
     res.status(status).json({
