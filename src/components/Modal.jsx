@@ -124,6 +124,9 @@ function DialogContent({ onClose, title, sub, footer, tall, chip, children }) {
         overflow: "hidden",
         overscrollBehavior: "contain",
         outline: "none",
+        boxSizing: "border-box",
+        width: "100%",
+        maxWidth: "min(42rem, 100%)",
         height: tall ? `min(92${VIEWPORT_UNIT}, 640px)` : void 0,
         maxHeight: `min(92${VIEWPORT_UNIT}, 100%)`,
       }}
@@ -137,7 +140,10 @@ function DialogContent({ onClose, title, sub, footer, tall, chip, children }) {
             alignItems: "flex-start",
             justifyContent: "space-between",
             gap: 12,
-            padding: sh ? "14px 24px 6px" : "22px 24px 12px",
+            paddingTop: sh ? 14 : 22,
+            paddingRight: "max(24px, env(safe-area-inset-right, 0px))",
+            paddingBottom: sh ? 6 : 12,
+            paddingLeft: "max(24px, env(safe-area-inset-left, 0px))",
           }}
         >
           {
@@ -221,9 +227,12 @@ function DialogContent({ onClose, title, sub, footer, tall, chip, children }) {
             overflowY: "auto",
             overscrollBehavior: "contain",
             WebkitOverflowScrolling: "touch",
-            padding: footer
-              ? "4px 24px 20px"
-              : "4px 24px calc(24px + env(safe-area-inset-bottom, 0px))",
+            paddingTop: 4,
+            paddingRight: "max(24px, env(safe-area-inset-right, 0px))",
+            paddingBottom: footer
+              ? 20
+              : "calc(24px + env(safe-area-inset-bottom, 0px))",
+            paddingLeft: "max(24px, env(safe-area-inset-left, 0px))",
           }}
         >
           {children}
@@ -246,8 +255,10 @@ function DialogContent({ onClose, title, sub, footer, tall, chip, children }) {
                 borderTop: "1px solid rgba(255,255,255,.1)",
                 background: "rgb(var(--cz-navy-900-rgb))",
                 boxShadow: "0 -14px 22px -14px rgba(var(--cz-ink-c),.55)",
-                padding:
-                  "12px 24px calc(12px + env(safe-area-inset-bottom, 0px))",
+                paddingTop: 12,
+                paddingRight: "max(24px, env(safe-area-inset-right, 0px))",
+                paddingBottom: "calc(12px + env(safe-area-inset-bottom, 0px))",
+                paddingLeft: "max(24px, env(safe-area-inset-left, 0px))",
               }}
             >
               {footer}
@@ -270,7 +281,9 @@ function useVisualViewport() {
   React.useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const f = () => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
       const k = window.innerHeight - vv.height > 80 && vv.scale <= 1.02;
       sv((q) =>
         k
@@ -283,12 +296,18 @@ function useVisualViewport() {
           : null,
       );
     };
-    f();
-    vv.addEventListener("resize", f);
-    vv.addEventListener("scroll", f);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    vv.addEventListener("resize", schedule);
+    vv.addEventListener("scroll", schedule);
+    window.addEventListener("resize", schedule);
     return () => {
-      vv.removeEventListener("resize", f);
-      vv.removeEventListener("scroll", f);
+      if (frame) cancelAnimationFrame(frame);
+      vv.removeEventListener("resize", schedule);
+      vv.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
     };
   }, []);
   return v;

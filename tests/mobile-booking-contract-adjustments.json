@@ -1,0 +1,16 @@
+{
+  "removed": [
+    "[\"style\",[[\"NumericLiteral\",0],[\"StringLiteral\",\"1px solid rgba(255,255,255,.1)\"],[\"StringLiteral\",\"rgb(var(--cz-navy-900-rgb))\"],[\"StringLiteral\",\"0 -14px 22px -14px rgba(var(--cz-ink-c),.55)\"],[\"StringLiteral\",\"12px 24px calc(12px + env(safe-area-inset-bottom, 0px))\"]]]",
+    "[\"style\",[[\"NumericLiteral\",0],[\"StringLiteral\",\"flex\"],[\"StringLiteral\",\"flex-start\"],[\"StringLiteral\",\"space-between\"],[\"NumericLiteral\",12],[\"StringLiteral\",\"14px 24px 6px\"],[\"StringLiteral\",\"22px 24px 12px\"]]]",
+    "[\"style\",[[\"StringLiteral\",\"1 1 auto\"],[\"NumericLiteral\",0],[\"StringLiteral\",\"auto\"],[\"StringLiteral\",\"contain\"],[\"StringLiteral\",\"touch\"],[\"StringLiteral\",\"4px 24px 20px\"],[\"StringLiteral\",\"4px 24px calc(24px + env(safe-area-inset-bottom, 0px))\"]]]",
+    "[\"style\",[[\"StringLiteral\",\"flex\"],[\"StringLiteral\",\"column\"],[\"StringLiteral\",\"hidden\"],[\"StringLiteral\",\"contain\"],[\"StringLiteral\",\"none\"],[\"template\",\"min(92\"],[\"template\",\", 640px)\"],[\"NumericLiteral\",0],[\"template\",\"min(92\"],[\"template\",\", 100%)\"]]]"
+  ],
+  "added": [
+    "[\"style\",[[\"NumericLiteral\",0],[\"StringLiteral\",\"1px solid rgba(255,255,255,.1)\"],[\"StringLiteral\",\"rgb(var(--cz-navy-900-rgb))\"],[\"StringLiteral\",\"0 -14px 22px -14px rgba(var(--cz-ink-c),.55)\"],[\"NumericLiteral\",12],[\"StringLiteral\",\"max(24px, env(safe-area-inset-right, 0px))\"],[\"StringLiteral\",\"calc(12px + env(safe-area-inset-bottom, 0px))\"],[\"StringLiteral\",\"max(24px, env(safe-area-inset-left, 0px))\"]]]",
+    "[\"style\",[[\"NumericLiteral\",0],[\"StringLiteral\",\"flex\"],[\"StringLiteral\",\"flex-start\"],[\"StringLiteral\",\"space-between\"],[\"NumericLiteral\",12],[\"NumericLiteral\",14],[\"NumericLiteral\",22],[\"StringLiteral\",\"max(24px, env(safe-area-inset-right, 0px))\"],[\"NumericLiteral\",6],[\"NumericLiteral\",12],[\"StringLiteral\",\"max(24px, env(safe-area-inset-left, 0px))\"]]]",
+    "[\"style\",[[\"NumericLiteral\",16],[\"NumericLiteral\",0],[\"StringLiteral\",\"100%\"]]]",
+    "[\"style\",[[\"NumericLiteral\",16],[\"NumericLiteral\",0],[\"StringLiteral\",\"100%\"]]]",
+    "[\"style\",[[\"StringLiteral\",\"1 1 auto\"],[\"NumericLiteral\",0],[\"StringLiteral\",\"auto\"],[\"StringLiteral\",\"contain\"],[\"StringLiteral\",\"touch\"],[\"NumericLiteral\",4],[\"StringLiteral\",\"max(24px, env(safe-area-inset-right, 0px))\"],[\"NumericLiteral\",20],[\"StringLiteral\",\"calc(24px + env(safe-area-inset-bottom, 0px))\"],[\"StringLiteral\",\"max(24px, env(safe-area-inset-left, 0px))\"]]]",
+    "[\"style\",[[\"StringLiteral\",\"flex\"],[\"StringLiteral\",\"column\"],[\"StringLiteral\",\"hidden\"],[\"StringLiteral\",\"contain\"],[\"StringLiteral\",\"none\"],[\"StringLiteral\",\"border-box\"],[\"StringLiteral\",\"100%\"],[\"StringLiteral\",\"min(42rem, 100%)\"],[\"template\",\"min(92\"],[\"template\",\", 640px)\"],[\"NumericLiteral\",0],[\"template\",\"min(92\"],[\"template\",\", 100%)\"]]]"
+  ]
+}

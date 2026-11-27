@@ -1,5 +1,4 @@
 import { modalSession } from "./modalSession.js";
-import { prefersReducedMotion } from "./animation.js";
 import { React } from "../vendor/runtime.js";
 const focusDialogTop = (el, sel) => {
   const dlg = el && el.closest && el.closest("[role=dialog]");
@@ -115,11 +114,15 @@ const scrollFieldIntoView = (el, scheduleTimeout) =>
       if (!b) return;
       const r = el.getBoundingClientRect(),
         br = b.getBoundingClientRect(),
-        want = b.scrollTop + (r.top - br.top) - (br.height - r.height) / 2;
-      b.scrollTo({
-        top: Math.max(0, want),
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-      });
+        margin = 12;
+      let delta = 0;
+      if (r.bottom > br.bottom - margin) delta = r.bottom - br.bottom + margin;
+      else if (r.top < br.top + margin) delta = r.top - br.top - margin;
+      if (delta)
+        b.scrollTo({
+          top: Math.max(0, b.scrollTop + delta),
+          behavior: "auto",
+        });
     } catch (e) {}
   }, 260);
 export {

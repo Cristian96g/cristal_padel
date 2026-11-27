@@ -66,8 +66,23 @@ test("clases, claves Motion y valores visuales del JSX conservan el contrato ori
     assert.ok(index >= 0);
     expected.splice(index, 1);
   }
+  const mobileBookingChanges = JSON.parse(
+    fs.readFileSync(
+      new URL("./mobile-booking-contract-adjustments.json", import.meta.url),
+    ),
+  );
+  for (const value of mobileBookingChanges.removed) {
+    const index = expected.indexOf(value);
+    assert.ok(index >= 0);
+    expected.splice(index, 1);
+  }
   assert.deepEqual(
     current,
-    [...expected, ...accessChanges.added, ...publicDateChanges.added].sort(),
+    [
+      ...expected,
+      ...accessChanges.added,
+      ...publicDateChanges.added,
+      ...mobileBookingChanges.added,
+    ].sort(),
   );
 });

@@ -458,8 +458,14 @@ function BookingModal({
                   {
                     <input
                       data-pp-f="name"
+                      type="text"
                       autoComplete="name"
                       disabled={submitting}
+                      style={{
+                        fontSize: 16,
+                        minWidth: 0,
+                        maxWidth: "100%",
+                      }}
                       className={inputClassName(
                         touched.name && errors.name,
                         touched.name && !errors.name,
@@ -495,8 +501,14 @@ function BookingModal({
                     <input
                       data-pp-f="phone"
                       type="tel"
+                      inputMode="tel"
                       autoComplete="tel"
                       disabled={submitting}
+                      style={{
+                        fontSize: 16,
+                        minWidth: 0,
+                        maxWidth: "100%",
+                      }}
                       className={inputClassName(
                         touched.phone && errors.phone,
                         touched.phone && !errors.phone,
